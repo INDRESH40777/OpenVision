@@ -1,51 +1,58 @@
 name: Build Unsigned OpenVision IPA
 
 on:
-  workflow_dispatch:
+workflow_dispatch:
 
 jobs:
-  build:
-    runs-on: macos-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+build:
+runs-on: macos-latest
+steps:
+- name: Checkout repository
+uses: actions/checkout@v4
 
-      - name: Configure OpenVision
-        env:
-          META_APP_ID: ${{ secrets.META_APP_ID }}
-          CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
-          BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
-        run: |
-          if [ -f OpenVision/Config/Config.swift.example ]; then
-            cp OpenVision/Config/Config.swift.example OpenVision/Config/Config.swift
-          fi
-          cat << EOF > Config.xcconfig
-          PRODUCT_BUNDLE_IDENTIFIER = ${BUNDLE_ID}
-          META_APP_ID = ${META_APP_ID}
-          CLIENT_TOKEN = ${CLIENT_TOKEN}
-          APP_LINK_URL_SCHEME = openvision
-          EOF
+  - name: Configure OpenVision
+    env:
+      META_APP_ID: ${{ secrets.META_APP_ID }}
+      CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
+      BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
+    run: |
+      if [ -f OpenVision/Config/Config.swift.example ]; then
+        cp OpenVision/Config/Config.swift.example OpenVision/Config/Config.swift
+      fi
+      python3 -c '
+      import os
+      content = f"""PRODUCT_BUNDLE_IDENTIFIER = {os.environ["BUNDLE_ID"]}
+      META_APP_ID = {os.environ["META_APP_ID"]}
+      CLIENT_TOKEN = {os.environ["CLIENT_TOKEN"]}
+      APP_LINK_URL_SCHEME = openvision
+      """
+      with open("Config.xcconfig", "w") as f:
+          f.write(content)
+      '
 
-      - name: Build Unsigned Archive
-        run: |
-          xcodebuild -project OpenVision.xcodeproj \
-            -scheme OpenVision \
-            -configuration Release \
-            -sdk iphoneos \
-            -archivePath $PWD/build/OpenVision.xcarchive \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            archive
+  - name: Build Unsigned Archive
+    run: |
+      xcodebuild -project OpenVision.xcodeproj \
+        -scheme OpenVision \
+        -configuration Release \
+        -destination 'generic/platform=iOS' \
+        -archivePath "$PWD/build/OpenVision.xcarchive" \
+        -skipPackagePluginValidation \
+        -skipMacroValidation \
+        CODE_SIGN_IDENTITY="" \
+        CODE_SIGNING_REQUIRED=NO \
+        CODE_SIGNING_ALLOWED=NO \
+        archive
 
-      - name: Package Unsigned IPA
-        run: |
-          mkdir -p Payload
-          cp -r build/OpenVision.xcarchive/Products/Applications/OpenVision.app Payload/
-          zip -r OpenVision-unsigned.ipa Payload
+  - name: Package Unsigned IPA
+    run: |
+      mkdir -p Payload
+      APP_PATH=$(find "$PWD/build/OpenVision.xcarchive/Products/Applications" -name "*.app" -maxdepth 1 | head -n 1)
+      cp -r "$APP_PATH" Payload/
+      zip -r OpenVision-unsigned.ipa Payload
 
-      - name: Upload IPA Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenVision-unsigned
-          path: OpenVision-unsigned.ipa
+  - name: Upload IPA Artifact
+    uses: actions/upload-artifact@v4
+    with:
+      name: OpenVision-unsigned
+      path: OpenVision-unsigned.ipa

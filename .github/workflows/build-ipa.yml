@@ -16,22 +16,15 @@ jobs:
           CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
           BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
         run: |
-          cp Config.xcconfig.example Config.xcconfig
           if [ -f OpenVision/Config/Config.swift.example ]; then
             cp OpenVision/Config/Config.swift.example OpenVision/Config/Config.swift
           fi
-          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID/" Config.xcconfig
-          sed -i '' "s/META_APP_ID = .*/META_APP_ID = $META_APP_ID/" Config.xcconfig
-          if grep -q "^CLIENT_TOKEN" Config.xcconfig; then
-            sed -i '' "s|^CLIENT_TOKEN = .*|CLIENT_TOKEN = $CLIENT_TOKEN|" Config.xcconfig
-          else
-            echo "CLIENT_TOKEN = $CLIENT_TOKEN" >> Config.xcconfig
-          fi
-          if grep -q "^APP_LINK_URL_SCHEME" Config.xcconfig; then
-            sed -i '' "s/^APP_LINK_URL_SCHEME = .*/APP_LINK_URL_SCHEME = openvision/" Config.xcconfig
-          else
-            echo "APP_LINK_URL_SCHEME = openvision" >> Config.xcconfig
-          fi
+          cat << EOF > Config.xcconfig
+          PRODUCT_BUNDLE_IDENTIFIER = ${BUNDLE_ID}
+          META_APP_ID = ${META_APP_ID}
+          CLIENT_TOKEN = ${CLIENT_TOKEN}
+          APP_LINK_URL_SCHEME = openvision
+          EOF
 
       - name: Build Unsigned Archive
         run: |

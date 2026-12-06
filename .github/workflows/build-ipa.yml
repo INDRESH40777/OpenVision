@@ -1,138 +1,139 @@
 name: Build Unsigned OpenVision IPA
 
 on:
-workflow_dispatch:
+  workflow_dispatch:
 
 jobs:
-build:
-runs-on: macos-latest
+  build:
+    runs-on: macos-latest
 
-steps:
-  # 1. Download your repository
-  - name: Checkout repository
-    uses: actions/checkout@v4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-  # 2. Install XcodeGen
-  - name: Install XcodeGen
-    run: |
-      brew install xcodegen
-      xcodegen --version
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
 
-  # 3. Check credentials and create configuration
-  - name: Configure OpenVision
-    env:
-      META_APP_ID: ${{ secrets.META_APP_ID }}
-      CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
-      BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
-      DEVELOPMENT_TEAM: ${{ secrets.DEVELOPMENT_TEAM }}
-    run: |
-      set -euo pipefail
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
 
-      for name in META_APP_ID CLIENT_TOKEN BUNDLE_ID DEVELOPMENT_TEAM; do
-        if [ -z "${!name}" ]; then
-          echo "::error::$name is missing from GitHub Secrets"
-          exit 1
-        fi
-      done
+      - name: Configure OpenVision
+        env:
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
+          BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
+          DEVELOPMENT_TEAM: ${{ secrets.DEVELOPMENT_TEAM }}
+        run: |
+          set -euo pipefail
 
-      if [ ! -f OpenVision/Config/Config.swift.example ]; then
-        echo "::error::Config.swift.example not found"
-        exit 1
-      fi
+          for name in META_APP_ID CLIENT_TOKEN BUNDLE_ID DEVELOPMENT_TEAM; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is missing from GitHub Secrets"
+              exit 1
+            fi
+          done
 
-      cp OpenVision/Config/Config.swift.example \
-         OpenVision/Config/Config.swift
+          if [ ! -f OpenVision/Config/Config.swift.example ]; then
+            echo "::error::Config.swift.example not found"
+            exit 1
+          fi
 
-      python3 - <<'PY'
-      import os
+          cp OpenVision/Config/Config.swift.example \
+             OpenVision/Config/Config.swift
 
-      values = {
-          "DEVELOPMENT_TEAM": os.environ["DEVELOPMENT_TEAM"],
-          "PRODUCT_BUNDLE_IDENTIFIER": os.environ["BUNDLE_ID"],
-          "META_APP_ID": os.environ["META_APP_ID"],
-          "CLIENT_TOKEN": os.environ["CLIENT_TOKEN"],
-          "APP_LINK_URL_SCHEME": "openvision",
-      }
+          python3 - <<'PY'
+          import os
 
-      with open("Config.xcconfig", "w") as f:
-          for key, value in values.items():
-              f.write(f"{key} = {value}\n")
-      PY
+          values = {
+              "DEVELOPMENT_TEAM": os.environ["DEVELOPMENT_TEAM"],
+              "PRODUCT_BUNDLE_IDENTIFIER": os.environ["BUNDLE_ID"],
+              "META_APP_ID": os.environ["META_APP_ID"],
+              "CLIENT_TOKEN": os.environ["CLIENT_TOKEN"],
+              "APP_LINK_URL_SCHEME": "openvision",
+          }
 
-  # 4. Install Metal Toolchain
-  - name: Install Metal Toolchain
-    run: |
-      xcodebuild -downloadComponent MetalToolchain
+          with open("Config.xcconfig", "w") as f:
+              for key, value in values.items():
+                  f.write(f"{key} = {value}\n")
+          PY
 
-  # 5. Generate Xcode project
-  - name: Generate Xcode Project
-    env:
-      DEVELOPMENT_TEAM: ${{ secrets.DEVELOPMENT_TEAM }}
-      PRODUCT_BUNDLE_IDENTIFIER: ${{ secrets.BUNDLE_ID }}
-      META_APP_ID: ${{ secrets.META_APP_ID }}
-      CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
-      APP_LINK_URL_SCHEME: openvision
-    run: |
-      set -euo pipefail
-      xcodegen generate
-      xcodebuild -list -project OpenVision.xcodeproj
+      - name: Install Metal Toolchain
+        run: |
+          xcodebuild -downloadComponent MetalToolchain
 
-  # 6. Resolve dependencies
-  - name: Resolve Swift Packages
-    run: |
-      xcodebuild -resolvePackageDependencies \
-        -project OpenVision.xcodeproj \
-        -scheme OpenVision
+      - name: Generate Xcode Project
+        env:
+          DEVELOPMENT_TEAM: ${{ secrets.DEVELOPMENT_TEAM }}
+          PRODUCT_BUNDLE_IDENTIFIER: ${{ secrets.BUNDLE_ID }}
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
+          APP_LINK_URL_SCHEME: openvision
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -list -project OpenVision.xcodeproj
 
-  # 7. Build unsigned archive
-  - name: Build Unsigned Archive
-    run: |
-      set -euo pipefail
+      - name: Resolve Swift Packages
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project OpenVision.xcodeproj \
+            -scheme OpenVision
 
-      xcodebuild archive \
-        -project OpenVision.xcodeproj \
-        -scheme OpenVision \
-        -configuration Release \
-        -destination 'generic/platform=iOS' \
-        -archivePath "$PWD/build/OpenVision.xcarchive" \
-        -derivedDataPath "$PWD/build/DerivedData" \
-        -skipPackagePluginValidation \
-        -skipMacroValidation \
-        CODE_SIGN_IDENTITY="" \
-        CODE_SIGNING_REQUIRED=NO \
-        CODE_SIGNING_ALLOWED=NO
+      - name: Build Unsigned Archive
+        run: |
+          set -euo pipefail
 
-  # 8. Package IPA
-  - name: Package Unsigned IPA
-    run: |
-      set -euo pipefail
+          rm -rf build
+          mkdir -p build
 
-      mkdir -p build/Payload
+          xcodebuild archive \
+            -project OpenVision.xcodeproj \
+            -scheme OpenVision \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/OpenVision.xcarchive" \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            EXPANDED_CODE_SIGN_IDENTITY=""
 
-      APP_PATH=$(find \
-        "$PWD/build/OpenVision.xcarchive/Products/Applications" \
-        -maxdepth 1 \
-        -type d \
-        -name "*.app" \
-        -print -quit)
+      - name: Package Unsigned IPA
+        run: |
+          set -euo pipefail
 
-      if [ -z "$APP_PATH" ]; then
-        echo "::error::App bundle not found"
-        exit 1
-      fi
+          mkdir -p build/Payload
 
-      cp -R "$APP_PATH" build/Payload/
+          APP_PATH=$(find \
+            "$PWD/build/OpenVision.xcarchive/Products/Applications" \
+            -maxdepth 1 \
+            -type d \
+            -name "*.app" \
+            -print -quit)
 
-      cd build
-      zip -qr OpenVision-unsigned.ipa Payload
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::App bundle not found"
+            exit 1
+          fi
 
-      echo "IPA created successfully"
+          cp -R "$APP_PATH" build/Payload/
 
-  # 9. Upload IPA
-  - name: Upload IPA Artifact
-    uses: actions/upload-artifact@v4
-    with:
-      name: OpenVision-unsigned
-      path: build/OpenVision-unsigned.ipa
-      if-no-files-found: error
-      retention-days: 7
+          cd build
+          zip -qry OpenVision-unsigned.ipa Payload
+
+          echo "IPA created successfully"
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenVision-unsigned
+          path: build/OpenVision-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
